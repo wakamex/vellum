@@ -281,20 +281,6 @@ static void start_editing(app *a, const char *text) {
     gs_ui_focus(a->ui, "source");
 }
 
-// Enter in the editor starts a new line in place of what is selected. gesso's text area takes only
-// Shift+Enter, leaving Enter to the app, as a compose box that sends on Enter needs.
-static void new_line(app *a) {
-    int lo = 0, hi = 0;
-    gs_ui_textarea_selection(a->ui, "source", &lo, &hi);
-    size_t n = strlen(a->edit), from = (size_t)SDL_min(lo, hi), to = (size_t)SDL_max(lo, hi);
-    if (to > n || n - (to - from) + 2 > a->edit_cap) return;
-    memmove(a->edit + from + 1, a->edit + to, n - to + 1);
-    a->edit[from] = '\n';
-    gs_ui_edited(a->ui, "source", a->edit, (int)from + 1);  // (a step Ctrl+Z takes back)
-    if (!a->dirty) a->dirty = true, set_title(a);
-    gs_ui_wake(a->ui, 0);
-}
-
 static void stop_editing(app *a) {
     a->editing = false;
     SDL_free(a->source);
@@ -661,8 +647,8 @@ static void frame(app *a) {
 
     if (a->editing) {  // the file's text, in the code font
         gs_ui_font(ui, a->code[0]);
-        if (gs_ui_textarea(ui, (gs_rect){ area.x + 12, area.y + 12, area.w - 24, area.h - 24 }, "source", a->edit, a->edit_cap, NULL) && !a->dirty) a->dirty = true, set_title(a);
-        if (gs_ui_focused(ui, "source") && (gs_ui_key(ui, SDLK_RETURN, 0) || gs_ui_key(ui, SDLK_KP_ENTER, 0))) new_line(a);
+        if (gs_ui_textarea_flags(ui, (gs_rect){ area.x + 12, area.y + 12, area.w - 24, area.h - 24 }, "source", a->edit, a->edit_cap, NULL, GS_UI_ENTER_BREAKS) && !a->dirty)
+            a->dirty = true, set_title(a);
         gs_ui_font(ui, NULL);
         gs_ui_end(ui);
         return;

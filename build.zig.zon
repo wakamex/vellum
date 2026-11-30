@@ -5,8 +5,8 @@
     .minimum_zig_version = "0.17.0",
     .dependencies = .{
         .gesso = .{
-            .url = "git+https://github.com/wakamex/gesso#8fbf51d4eca202408fa05dc056bcb6a9dce3e763",
-            .hash = "gesso-0.0.0-LFvUrxx4SQBFaeQLcjf44W4zLXnKzpk_ksOqbaGgs4NL",
+            .url = "git+https://github.com/wakamex/gesso#6de2ee6af218019806fd7aa9da78c6a971b0daf3",
+            .hash = "gesso-0.0.0-LFvUr9BeTwAMEq_ApCyzicGHyARmajSSmTS2lWX4mJsx",
         },
     },
     .paths = .{ "build.zig", "build.zig.zon", "src", "vendor", "tests", "assets", "tools", "README.md", "LICENSE" },
