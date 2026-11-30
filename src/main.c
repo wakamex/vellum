@@ -97,6 +97,7 @@ typedef struct {
     int ncolumns_tables, ncolumns_max;
     float columns_width;
     bool editing, dirty;
+    bool asking;        // whether to save over the file, changed on disk since it was read
     char *edit;         // the text being edited
     size_t edit_cap;
     char message[256];
@@ -245,20 +246,36 @@ static bool open_file(app *a, const char *path, bool remember) {
     return true;
 }
 
-// The file changed on disk, and nothing here is unsaved: read it again, at the same place. True when it was.
+static void start_editing(app *a, const char *text);
+
+// The file changed on disk, and nothing here is unsaved: read it again, at the same place, and into
+// the editor with the same selection when it is open. True when it was.
 static bool watch(app *a) {
-    if (!a->path[0] || a->dirty || a->editing) return false;
+    if (!a->path[0] || a->dirty) return false;
     SDL_Time t = modified(a->path);
     if (!t || t == a->modified) return false;
     float at = gs_ui_page_scroll(a->ui, "doc");
+    bool editing = a->editing;
+    int lo = 0, hi = 0;
+    if (editing) gs_ui_textarea_selection(a->ui, "source", &lo, &hi);
     char path[1024];
     SDL_strlcpy(path, a->path, sizeof path);
-    if (open_file(a, path, false)) a->scroll_to = at;
+    if (open_file(a, path, false)) {
+        a->scroll_to = at;
+        if (editing) start_editing(a, NULL), gs_ui_textarea_select(a->ui, "source", lo, hi);  // (held within the new text)
+    }
     return true;
 }
 
-static bool save(app *a) {
+// Saves what is shown or edited. Over a file changed on disk since it was read, only when `over`:
+// otherwise it asks first (a->asking, see ask) and does not save.
+static bool save(app *a, bool over) {
     if (!a->path[0]) return false;
+    SDL_Time t = modified(a->path);
+    if (!over && t && t != a->modified) {
+        a->asking = true;
+        return false;
+    }
     const char *text = a->editing ? a->edit : a->source;
     if (!SDL_SaveFile(a->path, text, strlen(text))) {
         SDL_snprintf(a->message, sizeof a->message, "Could not save: %s", SDL_GetError());
@@ -620,10 +637,22 @@ static void SDLCALL chosen(void *user, const char *const *files, int filter) {
 
 static Uint32 open_event;
 
+// Whether to save over a file changed on disk since it was read, asked over the rest of the frame.
+// The keyboard starts on "Don't save", which writes nothing and keeps the edits.
+static void ask(app *a) {
+    if (!a->asking) return;
+    char question[400];
+    SDL_snprintf(question, sizeof question, "%s changed on disk since vellum read it. Save your version over it?", a->name);
+    int answer = gs_ui_confirm(a->ui, question, "Overwrite", "Don't save", true);
+    if (answer) a->asking = false;
+    if (answer == 1 && save(a, true) && a->editing) stop_editing(a), start_editing(a, NULL);
+}
+
 static void frame(app *a) {
     gs_ui *ui = a->ui;
     gs_ui_style *st = gs_ui_style_of(ui);
     st->background = a->t.back, st->text = a->t.text, st->muted = a->t.muted, st->border = a->t.select, st->accent = a->t.link;
+    st->panel = a->t.back, st->raised = a->t.code_back;  // (the editor's field, a question's box and its buttons)
     SDL_SetRenderDrawColorFloat(a->r, a->t.back.r, a->t.back.g, a->t.back.b, 1);
     SDL_RenderClear(a->r);
     gs_rect area = gs_ui_begin(ui);
@@ -635,7 +664,7 @@ static void frame(app *a) {
     if (gs_ui_key(ui, SDLK_U, SDL_KMOD_CTRL)) gs_update_set_consent(a->update, gs_update_consent(a->update) != GS_UPDATE_YES), set_title(a);
 #endif
     if (gs_ui_key(ui, SDLK_E, SDL_KMOD_CTRL) && a->path[0]) a->editing ? stop_editing(a) : start_editing(a, NULL);
-    if (gs_ui_key(ui, SDLK_S, SDL_KMOD_CTRL) && save(a) && a->editing) stop_editing(a), start_editing(a, NULL);
+    if (gs_ui_key(ui, SDLK_S, SDL_KMOD_CTRL) && save(a, false) && a->editing) stop_editing(a), start_editing(a, NULL);
     if (gs_ui_key(ui, SDLK_EQUALS, SDL_KMOD_CTRL) || gs_ui_key(ui, SDLK_PLUS, SDL_KMOD_CTRL)) gs_ui_set_zoom(ui, SDL_min(3, gs_ui_zoom(ui) * 1.1f));
     if (gs_ui_key(ui, SDLK_MINUS, SDL_KMOD_CTRL)) gs_ui_set_zoom(ui, SDL_max(0.5f, gs_ui_zoom(ui) / 1.1f));
     if (gs_ui_key(ui, SDLK_0, SDL_KMOD_CTRL)) gs_ui_set_zoom(ui, 1);
@@ -650,6 +679,7 @@ static void frame(app *a) {
         if (gs_ui_textarea_flags(ui, (gs_rect){ area.x + 12, area.y + 12, area.w - 24, area.h - 24 }, "source", a->edit, a->edit_cap, NULL, GS_UI_ENTER_BREAKS) && !a->dirty)
             a->dirty = true, set_title(a);
         gs_ui_font(ui, NULL);
+        ask(a);
         gs_ui_end(ui);
         return;
     }
@@ -678,6 +708,7 @@ static void frame(app *a) {
     if (gs_ui_select_began(ui, "doc")) clear_selection(a, top, bottom, ys);
     free(ys);
     if (gs_images_end_frame(a->images)) gs_ui_wake(ui, 0);
+    ask(a);
     gs_ui_end(ui);
 }
 
